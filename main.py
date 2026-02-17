@@ -1,16 +1,16 @@
-# This is a sample Python script.
+from fastapi import FastAPI, HTTPException
+import random
+import string
 
-# Press Shift+F10 to execute it or replace it with your code.
-# Press Double Shift to search everywhere for classes, files, tool windows, actions, and settings.
+app = FastAPI()
 
+@app.get("/")
+def generate_password(length: int = 12):
+    if length < 6:
+        raise HTTPException(status_code=400,
+                        detail="Minimum password length"
+                               + "6 characters")
 
-def print_hi(name):
-    # Use a breakpoint in the code line below to debug your script.
-    print(f'Hi, {name}')  # Press Ctrl+F8 to toggle the breakpoint.
-
-
-# Press the green button in the gutter to run the script.
-if __name__ == '__main__':
-    print_hi('Evgeniy')
-
-# See PyCharm help at https://www.jetbrains.com/help/pycharm/
+    chars = string.ascii_letters + string.digits + string.punctuation
+    password = "".join(random.choice (chars) for _ in range(length))
+    return {"password": password}
