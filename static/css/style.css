@@ -341,6 +341,20 @@ tr:hover {
   color: black;
 }
 
+.btn-danger {
+    background: #e53e3e;
+    color: white;
+    border: none;
+    padding: 8px 15px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: background 0.3s;
+}
+
+.btn-danger:hover {
+    background: #c53030;
+}
+
 @media (max-width: 768px) {
     .container {
         padding: 15px;

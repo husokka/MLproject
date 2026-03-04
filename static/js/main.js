@@ -1,9 +1,9 @@
-// Состояние приложения
+
 let currentTaskId = null;
 let currentPage = 0;
 let currentFilter = '';
 
-// DOM элементы
+
 const dropZone = document.getElementById('dropZone');
 const fileInput = document.getElementById('fileInput');
 const selectFilesBtn = document.getElementById('selectFiles');
@@ -22,11 +22,11 @@ const audioPlayer = document.getElementById('audioPlayer');
 const player = document.getElementById('player');
 const closePlayer = document.getElementById('closePlayer');
 
-// Загружаем статистику при старте
+
 loadStats();
 loadResults();
 
-// Drag & Drop
+
 dropZone.addEventListener('click', () => fileInput.click());
 dropZone.addEventListener('dragover', (e) => {
     e.preventDefault();
@@ -53,9 +53,28 @@ fileInput.addEventListener('change', (e) => {
 function handleFiles(files) {
     if (files.length === 0) return;
 
-    // Отображаем список файлов
-    fileList.innerHTML = '';
+    const allowedExtensions = ['.mp3', '.wav', '.m4a', '.ogg', '.amr'];
+    const allowedFiles = [];
+    const rejectedFiles = [];
+
     Array.from(files).forEach(file => {
+        const ext = file.name.substring(file.name.lastIndexOf('.')).toLowerCase();
+        if (allowedExtensions.includes(ext)) {
+            allowedFiles.push(file);
+        } else {
+            rejectedFiles.push(file.name);
+        }
+    });
+
+    // Если есть неподдерживаемые файлы — покажем предупреждение
+    if (rejectedFiles.length > 0) {
+        alert(`Unsupported file format(s):\n${rejectedFiles.join('\n')}\n\nAllowed: MP3, WAV, M4A, OGG, AMR`);
+    }
+
+    if (allowedFiles.length === 0) return;
+
+    fileList.innerHTML = '';
+    allowedFiles.forEach(file => {
         const size = (file.size / 1024 / 1024).toFixed(2);
         const item = document.createElement('div');
         item.className = 'file-item';
@@ -67,9 +86,7 @@ function handleFiles(files) {
     });
 
     queueInfo.style.display = 'block';
-
-    // Сохраняем файлы для загрузки
-    window.selectedFiles = files;
+    window.selectedFiles = allowedFiles;  // сохраняем только разрешённые
 }
 
 uploadBtn.addEventListener('click', async () => {
@@ -92,12 +109,12 @@ uploadBtn.addEventListener('click', async () => {
         const data = await response.json();
         currentTaskId = data.task_id;
 
-        // Начинаем опрос статуса
+
         pollStatus(currentTaskId);
 
     } catch (error) {
         console.error('Upload error:', error);
-        alert('Ошибка загрузки');
+        alert('Download error');
         progressArea.style.display = 'none';
         queueInfo.style.display = 'block';
     }
@@ -109,16 +126,16 @@ async function pollStatus(taskId) {
             const response = await fetch(`/api/status/${taskId}`);
             const data = await response.json();
 
-            // Обновляем прогресс
+
             const percent = (data.processed / data.total * 100) || 0;
             progressFill.style.width = `${percent}%`;
-            progressText.textContent = `${data.processed}/${data.total} файлов обработано`;
+            progressText.textContent = `${data.processed}/${data.total} files processed`;
 
             if (data.status === 'completed') {
                 clearInterval(interval);
                 progressArea.style.display = 'none';
-                loadResults(); // Перезагружаем результаты
-                loadStats(); // Обновляем статистику
+                loadResults();
+                loadStats();
             }
 
         } catch (error) {
@@ -217,7 +234,7 @@ async function loadStats() {
         statsGrid.innerHTML = `
             <div class="stat-card">
                 <div class="value">${stats.total}</div>
-                <div class="label">Всего обработано</div>
+                <div class="label">Total processed</div>
             </div>
             <div class="stat-card">
                 <div class="value">${stats.ok}</div>
@@ -229,11 +246,11 @@ async function loadStats() {
             </div>
             <div class="stat-card">
                 <div class="value">${stats.ok_percentage.toFixed(1)}%</div>
-                <div class="label">OK соотношение</div>
+                <div class="label">OK ratio</div>
             </div>
             <div class="stat-card">
                 <div class="value">${stats.avg_processing_time}с</div>
-                <div class="label">Среднее время</div>
+                <div class="label">Average time</div>
             </div>
         `;
 
@@ -257,21 +274,21 @@ window.playAudio = async (id) => {
     const player = document.getElementById('inlinePlayer');
     const closeBtn = document.querySelector('.close');
 
-    // Устанавливаем источник аудио
+
     player.src = `/api/audio/${id}`;
     player.load();
 
-    // Показываем модальное окно
+
     modal.style.display = 'block';
 
-    // Закрытие по клику на крестик
+
     closeBtn.onclick = function() {
       modal.style.display = 'none';
       player.pause();
       player.src = '';
     };
 
-    // Закрытие по клику вне окна
+
     window.onclick = function(event) {
       if (event.target === modal) {
         modal.style.display = 'none';
@@ -282,16 +299,16 @@ window.playAudio = async (id) => {
 
   } catch (error) {
     console.error('Play error:', error);
-    alert('Не удалось воспроизвести файл');
+    alert('Couldnt play the file');
   }
 };
 
 window.downloadAudio = async (id) => {
       try {
-        // Принудительное скачивание
+
         const a = document.createElement('a');
         a.href = `/api/audio/${id}/download`;
-        a.download = ''; // браузер подхватит имя из заголовка
+        a.download = '';
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -301,10 +318,34 @@ window.downloadAudio = async (id) => {
     }
 };
 
-closePlayer.addEventListener('click', () => {
-    audioPlayer.style.display = 'none';
-    player.pause();
-});
 
-// Обновляем статистику каждые 30 секунд
+
+const clearAllBtn = document.getElementById('clearAll');
+
+if (clearAllBtn) {
+    clearAllBtn.addEventListener('click', async () => {
+       console.log('Clear button clicked');
+    if (!confirm('Are you sure? This will delete all uploaded files and results.')) {
+        return;
+    }
+
+        try {
+            const response = await fetch('/api/clear', { method: 'DELETE' });
+            if (response.ok) {
+                // Перезагружаем данные
+                await loadResults(0, currentFilter);
+                await loadStats();
+                // Очищаем область результатов
+                resultsArea.style.display = 'block';
+            } else {
+                alert('Failed to clear data');
+            }
+        } catch (error) {
+            console.error('Clear error:', error);
+            alert('Error while clearing data');
+        }
+    });
+}
+
+
 setInterval(loadStats, 30000);

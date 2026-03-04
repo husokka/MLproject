@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -9,52 +9,53 @@
 <body>
     <div class="container">
         <header>
-            <h1>🎤 Классификация звонков</h1>
-            <p class="subtitle">Загрузите аудиофайлы для автоматического определения технических сбоев</p>
+            <h1>🎤 Call Classification</h1>
+            <p class="subtitle">Upload audio files to automatically detect technical issues</p>
         </header>
 
         <div class="stats-panel">
-            <h3>📊 Статистика</h3>
+            <h3>Statistics</h3>
             <div id="stats" class="stats-grid">
-                <div class="stat-card">Загрузка...</div>
+                <div class="stat-card">Loading...</div>
             </div>
         </div>
 
         <div class="upload-area" id="dropZone">
             <div class="upload-icon">📁</div>
-            <p>Перетащите файлы сюда или <button id="selectFiles" class="btn-link">выберите</button></p>
-            <p class="small">Поддерживаются любые аудиоформаты (MP3, WAV, M4A, OGG, AMR)</p>
-            <input type="file" id="fileInput" multiple accept="audio/*" style="display: none;">
+            <p>Drag & drop files here or <button id="selectFiles" class="btn-link">choose files</button></p>
+            <p class="small">Supports any audio format (MP3, WAV, M4A, OGG, AMR)</p>
+            <input type="file" id="fileInput" multiple accept="audio/*,.mp3,.wav,.m4a,.ogg,.amr" style="display: none;">
         </div>
 
         <div class="queue-info" id="queueInfo" style="display: none;">
-            <h3>📋 Очередь загрузки</h3>
+            <h3>Upload queue</h3>
             <div id="fileList"></div>
-            <button id="uploadBtn" class="btn-primary">Загрузить и обработать</button>
+            <button id="uploadBtn" class="btn-primary">Upload and process</button>
         </div>
 
         <div class="progress-area" id="progressArea" style="display: none;">
-            <h3>⏳ Обработка...</h3>
+            <h3>⏳ Processing...</h3>
             <div class="progress-bar">
                 <div id="progressFill" class="progress-fill" style="width: 0%"></div>
             </div>
-            <p id="progressText">0/0 файлов обработано</p>
+            <p id="progressText">0/0 files processed</p>
         </div>
 
         <div class="results-area" id="resultsArea" style="display: none;">
             <div class="results-header">
-                <h3>📋 Результаты</h3>
+                <h3>Results</h3>
                 <div class="results-actions">
-                    <button id="exportCsv" class="btn-secondary">📥 Экспорт CSV</button>
-                    <button id="refreshResults" class="btn-secondary">🔄 Обновить</button>
+                    <button id="exportCsv" class="btn-secondary">Export CSV</button>
+                    <button id="refreshResults" class="btn-secondary">Refresh</button>
+                    <button id="clearAll" class="btn-danger">Clear all data</button>
                 </div>
             </div>
 
             <div class="filters">
                 <select id="resultFilter">
-                    <option value="">Все результаты</option>
-                    <option value="OK">✅ Только OK</option>
-                    <option value="NOT OK">❌ Только NOT OK</option>
+                    <option value="">All results</option>
+                    <option value="OK">OK</option>
+                    <option value="NOT OK">NOT OK</option>
                 </select>
             </div>
 
@@ -62,16 +63,16 @@
                 <table id="resultsTable">
                     <thead>
                         <tr>
-                            <th>Файл</th>
-                            <th>Результат</th>
-                            <th>Уверенность</th>
-                            <th>Длительность</th>
-                            <th>Дата</th>
-                            <th>Действия</th>
+                            <th>File</th>
+                            <th>Result</th>
+                            <th>Confidence</th>
+                            <th>Duration</th>
+                            <th>Date</th>
+                            <th>Actions</th>
                         </tr>
                     </thead>
                     <tbody id="resultsBody">
-                        <!-- Данные подставляются через JS -->
+                        <!-- Data injected by JS -->
                     </tbody>
                 </table>
                 <div id="pagination" class="pagination"></div>
@@ -79,19 +80,15 @@
         </div>
     </div>
 
-    <!-- Плеер для предпросмотра -->
-    <div id="audioPlayer" class="audio-player" style="display: none;">
-        <audio id="player" controls></audio>
-        <button id="closePlayer" class="close-btn">×</button>
-    </div>
-    <!-- Всплывающий плеер -->
+    <!-- Audio player modal -->
     <div id="audioModal" class="modal" style="display: none;">
-      <div class="modal-content">
-        <span class="close">&times;</span>
-        <h3>🎧 Прослушивание</h3>
-        <audio id="inlinePlayer" controls style="width: 100%;"></audio>
-      </div>
+        <div class="modal-content">
+            <span class="close">&times;</span>
+            <h3>Playback</h3>
+            <audio id="inlinePlayer" controls style="width: 100%;"></audio>
+        </div>
     </div>
+
     <script src="/static/js/main.js"></script>
 </body>
 </html>

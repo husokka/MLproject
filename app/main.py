@@ -12,6 +12,8 @@ import os
 from sqlalchemy import func
 from datetime import datetime, timedelta
 from pathlib import Path
+import shutil
+import codecs
 
 from app.audio_processor import process_audio_file
 
@@ -23,18 +25,18 @@ from .database import AudioRecord, BatchTask, get_db
 
 app = FastAPI(title="Audio Classifier", description="Классификация звонков на OK/NOT OK")
 
-# Подключаем статику и шаблоны
 app.mount("/static", StaticFiles(directory="static"), name="static")
 app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
 templates = Jinja2Templates(directory="templates")
 
-# Глобальный словарь для хранения статусов задач
 tasks_status = {}
+
+ALLOWED_EXTENSIONS = {'.mp3', '.wav', '.m4a', '.ogg', '.amr'}
+
 
 
 @app.get("/")
 async def home(request: Request):
-    """Главная страница"""
     return templates.TemplateResponse(
         "index.html",
         {"request": request, "results": []}
@@ -43,26 +45,24 @@ async def home(request: Request):
 
 @app.post("/api/upload")
 async def upload_files(
-        background_tasks: BackgroundTasks,
-        files: List[UploadFile] = File(...),
-        db: Session = Depends(get_db)
+    background_tasks: BackgroundTasks,
+    files: List[UploadFile] = File(...),
+    db: Session = Depends(get_db)
 ):
-    """
-    Загружает несколько файлов и запускает обработку
-    """
     task_id = str(uuid.uuid4())
-
-    # ВАЖНО: Сохраняем файлы СРАЗУ, пока они открыты
     saved_files = []
+    rejected_files = []
+
     for file in files:
+
+        ext = Path(file.filename).suffix.lower()
+        if ext not in ALLOWED_EXTENSIONS:
+            rejected_files.append(file.filename)
+            continue
+
         try:
-            # Читаем содержимое файла
             content = await file.read()
-
-            # Сохраняем на диск
-            original_ext = Path(file.filename).suffix
-            file_path = UPLOAD_DIR / f"{uuid.uuid4()}{original_ext}"
-
+            file_path = UPLOAD_DIR / f"{uuid.uuid4()}{ext}"
             with open(file_path, "wb") as buffer:
                 buffer.write(content)
 
@@ -71,13 +71,17 @@ async def upload_files(
                 "saved_path": file_path,
                 "content_type": file.content_type
             })
-
-            print(f"💾 Файл сохранен: {file.filename} -> {file_path}")
+            print(f"The file is saved: {file.filename} -> {file_path}")
 
         except Exception as e:
-            print(f"❌ Ошибка сохранения {file.filename}: {e}")
+            print(f"❌Saving error {file.filename}: {e}")
+            rejected_files.append(file.filename)
 
-    # Создаём запись о задаче в БД
+
+    if not saved_files:
+        raise HTTPException(status_code=400, detail="No valid audio files uploaded. Allowed formats: MP3, WAV, M4A, OGG, AMR")
+
+
     batch_task = BatchTask(
         id=task_id,
         status="processing",
@@ -87,7 +91,6 @@ async def upload_files(
     db.add(batch_task)
     db.commit()
 
-    # Сохраняем статус в память (для быстрых проверок)
     tasks_status[task_id] = {
         "status": "processing",
         "total": len(saved_files),
@@ -95,28 +98,26 @@ async def upload_files(
         "results": []
     }
 
-    # Запускаем фоновую обработку с ПУТЯМИ к файлам, а не с UploadFile
     background_tasks.add_task(
         process_files_background,
         task_id,
-        saved_files,  # теперь передаем список словарей с путями
+        saved_files,
         db
     )
 
     return {
         "task_id": task_id,
-        "message": f"Загружено {len(saved_files)} файлов. Обработка начата",
+        "message": f"Uploaded {len(saved_files)} files. Processing started.",
+        "rejected": rejected_files,
         "status_url": f"/api/status/{task_id}"
     }
 
 
 async def process_files_background(task_id: str, saved_files: list, db: Session):
-    """Фоновая обработка файлов (принимает пути к файлам)"""
     results = []
 
     for i, file_info in enumerate(saved_files):
         try:
-            # Создаем объект, похожий на UploadFile, но без закрытого файла
             class DummyFile:
                 def __init__(self, filename, path):
                     self.filename = filename
@@ -124,10 +125,8 @@ async def process_files_background(task_id: str, saved_files: list, db: Session)
 
             dummy_file = DummyFile(file_info["original_filename"], file_info["saved_path"])
 
-            # Обрабатываем файл
             result = await process_audio_file(dummy_file, file_info["saved_path"])
 
-            # Сохраняем в БД
             db_record = AudioRecord(
                 filename=result["filename"],
                 file_path=str(file_info["saved_path"]),
@@ -142,12 +141,11 @@ async def process_files_background(task_id: str, saved_files: list, db: Session)
 
             results.append(result)
 
-            # Обновляем статус
             tasks_status[task_id]["processed"] = i + 1
             tasks_status[task_id]["results"] = results
 
         except Exception as e:
-            print(f"❌ Ошибка обработки {file_info['original_filename']}: {e}")
+            print(f"❌ Processing error {file_info['original_filename']}: {e}")
             results.append({
                 "filename": file_info['original_filename'],
                 "result": "ERROR",
@@ -170,11 +168,9 @@ async def process_files_background(task_id: str, saved_files: list, db: Session)
 
 @app.get("/api/status/{task_id}")
 async def get_status(task_id: str, db: Session = Depends(get_db)):
-    """Получить статус обработки"""
     if task_id in tasks_status:
         return tasks_status[task_id]
 
-    # Если нет в памяти, ищем в БД
     task = db.query(BatchTask).filter(BatchTask.id == task_id).first()
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
@@ -203,7 +199,6 @@ async def get_all_results(
         result_filter: str = None,
         db: Session = Depends(get_db)
 ):
-    """Получить все результаты с пагинацией и фильтрацией"""
     query = db.query(AudioRecord)
 
     if result_filter and result_filter in ["OK", "NOT OK"]:
@@ -232,15 +227,19 @@ async def get_all_results(
 
 @app.get("/api/export/csv")
 async def export_csv(db: Session = Depends(get_db)):
-    """Экспорт результатов в CSV"""
+    """Экспорт результатов в CSV с корректными разделителями для Excel."""
     records = db.query(AudioRecord).order_by(AudioRecord.created_at.desc()).all()
 
-    # Создаём CSV в памяти
     output = io.StringIO()
-    writer = csv.writer(output)
+
+    # 1. Строка, явно указывающая разделитель (для Excel)
+    output.write("sep=,\n")
+
+    # 2. Пишем данные, используя стандартный csv.writer с разделителем-запятой
+    writer = csv.writer(output, delimiter=',', quoting=csv.QUOTE_ALL)
 
     # Заголовки
-    writer.writerow(["ID", "Filename", "Result", "Confidence", "Duration (sec)", "Processing Time", "Created At"])
+    writer.writerow(["ID", "Filename", "Result", "Confidence", "Duration (sec)", "Created At"])
 
     # Данные
     for r in records:
@@ -250,14 +249,15 @@ async def export_csv(db: Session = Depends(get_db)):
             r.result,
             f"{r.confidence:.3f}",
             f"{r.duration:.2f}" if r.duration else "",
-            f"{r.processing_time:.2f}",
             r.created_at.strftime("%Y-%m-%d %H:%M:%S")
         ])
 
-    # Возвращаем как plain response
+    # Добавляем BOM для UTF-8
+    csv_content = codecs.BOM_UTF8.decode('utf-8') + output.getvalue()
+
     return Response(
-        content=output.getvalue(),
-        media_type="text/csv",
+        content=csv_content,
+        media_type="text/csv; charset=utf-8",
         headers={
             "Content-Disposition": f"attachment; filename=results_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}.csv"
         }
@@ -362,6 +362,30 @@ async def download_audio(record_id: int, db: Session = Depends(get_db)):
             "Content-Disposition": f"attachment; filename=\"{record.filename}\""
         }
     )
+
+
+@app.delete("/api/clear")
+async def clear_all_data(db: Session = Depends(get_db)):
+    try:
+        # 1. Очищаем папку uploads (удаляем все файлы)
+        upload_dir = Path("uploads")
+        if upload_dir.exists():
+            for file_path in upload_dir.glob("*"):
+                if file_path.is_file():
+                    file_path.unlink()
+
+        # 2. Очищаем таблицы БД
+        db.query(AudioRecord).delete()
+        db.query(BatchTask).delete()
+        db.commit()
+
+        # 3. Сбрасываем in-memory словарь статусов
+        global tasks_status
+        tasks_status.clear()
+
+        return {"status": "success", "message": "All data cleared"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 # Для локального запуска
 if __name__ == "__main__":
