@@ -1,5 +1,7 @@
 FROM python:3.10-slim
 
+RUN sed -i 's|deb.debian.org|mirror.yandex.ru|g' /etc/apt/sources.list.d/debian.sources
+
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y \
