@@ -3,84 +3,107 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Audio Classifier</title>
+    <title>Call Quality Analyzer</title>
     <link rel="stylesheet" href="/static/css/style.css">
+    <link rel="icon" type="image/x-icon" href="/static/favicon.ico">
 </head>
 <body>
-    <div class="container">
-        <header>
-            <h1>🎤 Call Classification</h1>
-            <p class="subtitle">Upload audio files to automatically detect technical issues</p>
-        </header>
-
-        <div class="stats-panel">
-            <h3>Statistics</h3>
-            <div id="stats" class="stats-grid">
-                <div class="stat-card">Loading...</div>
+    <div class="app">
+        <!-- Sidebar -->
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <h2>Call Quality Analyzer</h2>
             </div>
-        </div>
+            <nav class="sidebar-nav">
+                <button class="nav-btn active" data-tab="upload-tab">
+                     Upload
+                </button>
+                <button class="nav-btn" data-tab="reports-tab">
+                     Reports
+                </button>
+                <button class="nav-btn" data-tab="stats-tab">
+                     Statistics
+                </button>
+            </nav>
+        </aside>
 
-        <div class="upload-area" id="dropZone">
-            <div class="upload-icon">📁</div>
-            <p>Drag & drop files here or <button id="selectFiles" class="btn-link">choose files</button></p>
-            <p class="small">Supports any audio format (MP3, WAV, M4A, OGG, AMR)</p>
-            <input type="file" id="fileInput" multiple accept="audio/*,.mp3,.wav,.m4a,.ogg,.amr" style="display: none;">
-        </div>
-
-        <div class="queue-info" id="queueInfo" style="display: none;">
-            <h3>Upload queue</h3>
-            <div id="fileList"></div>
-            <button id="uploadBtn" class="btn-primary">Upload and process</button>
-        </div>
-
-        <div class="progress-area" id="progressArea" style="display: none;">
-            <h3>⏳ Processing...</h3>
-            <div class="progress-bar">
-                <div id="progressFill" class="progress-fill" style="width: 0%"></div>
-            </div>
-            <p id="progressText">0/0 files processed</p>
-        </div>
-
-        <div class="results-area" id="resultsArea" style="display: none;">
-            <div class="results-header">
-                <h3>Results</h3>
-                <div class="results-actions">
-                    <button id="exportCsv" class="btn-secondary">Export CSV</button>
-                    <button id="refreshResults" class="btn-secondary">Refresh</button>
-                    <button id="clearAll" class="btn-danger">Clear all data</button>
+        <!-- Main content -->
+        <main class="content">
+            <!-- Upload Tab -->
+            <section id="upload-tab" class="tab active">
+                <h2>Upload Audio Files</h2>
+                <div class="upload-area" id="dropZone">
+                    <div class="upload-icon">📁</div>
+                    <p>Drag & drop files here or <button id="selectFiles" class="btn-link">choose files</button></p>
+                    <p class="small">Supported: MP3, WAV, M4A, OGG, AMR</p>
+                    <input type="file" id="fileInput" multiple accept="audio/*,.mp3,.wav,.m4a,.ogg,.amr" style="display: none;">
                 </div>
-            </div>
 
-            <div class="filters">
-                <select id="resultFilter">
-                    <option value="">All results</option>
-                    <option value="OK">OK</option>
-                    <option value="NOT OK">NOT OK</option>
-                </select>
-            </div>
+                <div class="queue-info" id="queueInfo" style="display: none;">
+                    <h3>Upload queue</h3>
+                    <div id="fileList" class="file-list"></div>
+                    <button id="uploadBtn" class="btn-primary">Upload and process</button>
+                </div>
 
-            <div class="table-container">
-                <table id="resultsTable">
-                    <thead>
-                        <tr>
-                            <th>File</th>
-                            <th>Result</th>
-                            <th>Confidence</th>
-                            <th>Duration</th>
-                            <th>Date</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody id="resultsBody">
-                        <!-- Data injected by JS -->
-                    </tbody>
-                </table>
-                <div id="pagination" class="pagination"></div>
-            </div>
-        </div>
+                <div class="progress-area" id="progressArea" style="display: none;">
+                    <h3>Processing...</h3>
+                    <div class="progress-bar">
+                        <div id="progressFill" class="progress-fill" style="width: 0%"></div>
+                    </div>
+                    <p id="progressText">0/0 files processed</p>
+                </div>
+            </section>
+
+            <!-- Reports Tab -->
+            <section id="reports-tab" class="tab">
+                <div class="tab-header">
+                    <h2>Reports</h2>
+                    <div class="actions">
+                        <button id="exportCsv" class="btn-secondary">Export CSV</button>
+                        <button id="refreshResults" class="btn-secondary">Refresh</button>
+                        <button id="clearAll" class="btn-danger">Clear all data</button>
+                    </div>
+                </div>
+                <div class="filters">
+                    <select id="resultFilter">
+                        <option value="">All results</option>
+                        <option value="GOOD">Only GOOD</option>
+                        <option value="BAD">Only BAD</option>
+                        <option value="uncertain">Only uncertain (40-60%)</option>
+                    </select>
+                </div>
+                <div class="table-container">
+                    <table id="resultsTable">
+                        <thead>
+                            <tr>
+                                <th>File</th>
+                                <th>Result</th>
+                                <th>Confidence</th>
+                                <th>Duration</th>
+                                <th>Date</th>
+                                <th>Actions</th>
+                                <th>Feedback</th>
+                            </tr>
+                        </thead>
+                        <tbody id="resultsBody">
+                            <!-- filled by JS -->
+                        </tbody>
+                    </table>
+                    <div id="pagination" class="pagination"></div>
+                </div>
+            </section>
+
+            <!-- Statistics Tab -->
+            <section id="stats-tab" class="tab">
+                <h2>Statistics</h2>
+                <div class="stats-grid" id="stats">
+                    <!-- filled by JS -->
+                </div>
+            </section>
+        </main>
     </div>
 
-    <!-- Audio player modal -->
+    <!-- Audio Player Modal -->
     <div id="audioModal" class="modal" style="display: none;">
         <div class="modal-content">
             <span class="close">&times;</span>

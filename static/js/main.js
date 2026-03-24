@@ -13,42 +13,55 @@ const uploadBtn = document.getElementById('uploadBtn');
 const progressArea = document.getElementById('progressArea');
 const progressFill = document.getElementById('progressFill');
 const progressText = document.getElementById('progressText');
-const resultsArea = document.getElementById('resultsArea');
-const resultsBody = document.getElementById('resultsBody');
 const exportCsvBtn = document.getElementById('exportCsv');
 const refreshResultsBtn = document.getElementById('refreshResults');
 const resultFilter = document.getElementById('resultFilter');
-const audioPlayer = document.getElementById('audioPlayer');
-const player = document.getElementById('player');
-const closePlayer = document.getElementById('closePlayer');
+const clearAllBtn = document.getElementById('clearAll');
 
 
-loadStats();
-loadResults();
+const resultsBody = document.getElementById('resultsBody');
+const statsGrid = document.getElementById('stats');
 
 
-dropZone.addEventListener('click', () => fileInput.click());
-dropZone.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    dropZone.classList.add('dragover');
+const audioModal = document.getElementById('audioModal');
+const inlinePlayer = document.getElementById('inlinePlayer');
+const closeBtn = document.querySelector('.close');
+
+
+const navBtns = document.querySelectorAll('.nav-btn');
+const tabs = document.querySelectorAll('.tab');
+
+
+function switchTab(tabId) {
+
+    tabs.forEach(tab => tab.classList.remove('active'));
+    document.getElementById(tabId).classList.add('active');
+    
+
+    navBtns.forEach(btn => {
+        if (btn.dataset.tab === tabId) {
+            btn.classList.add('active');
+        } else {
+            btn.classList.remove('active');
+        }
+    });
+    
+
+    if (tabId === 'reports-tab') {
+        loadResults(currentPage, currentFilter);
+    }
+
+    if (tabId === 'stats-tab') {
+        loadStats();
+    }
+}
+
+navBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+        switchTab(btn.dataset.tab);
+    });
 });
-dropZone.addEventListener('dragleave', () => {
-    dropZone.classList.remove('dragover');
-});
-dropZone.addEventListener('drop', (e) => {
-    e.preventDefault();
-    dropZone.classList.remove('dragover');
-    handleFiles(e.dataTransfer.files);
-});
 
-selectFilesBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    fileInput.click();
-});
-
-fileInput.addEventListener('change', (e) => {
-    handleFiles(e.target.files);
-});
 
 function handleFiles(files) {
     if (files.length === 0) return;
@@ -66,12 +79,12 @@ function handleFiles(files) {
         }
     });
 
-    // Если есть неподдерживаемые файлы — покажем предупреждение
     if (rejectedFiles.length > 0) {
         alert(`Unsupported file format(s):\n${rejectedFiles.join('\n')}\n\nAllowed: MP3, WAV, M4A, OGG, AMR`);
     }
 
     if (allowedFiles.length === 0) return;
+
 
     fileList.innerHTML = '';
     allowedFiles.forEach(file => {
@@ -86,8 +99,9 @@ function handleFiles(files) {
     });
 
     queueInfo.style.display = 'block';
-    window.selectedFiles = allowedFiles;  // сохраняем только разрешённые
+    window.selectedFiles = allowedFiles;
 }
+
 
 uploadBtn.addEventListener('click', async () => {
     if (!window.selectedFiles || window.selectedFiles.length === 0) return;
@@ -109,23 +123,21 @@ uploadBtn.addEventListener('click', async () => {
         const data = await response.json();
         currentTaskId = data.task_id;
 
-
         pollStatus(currentTaskId);
-
     } catch (error) {
         console.error('Upload error:', error);
-        alert('Download error');
+        alert('Upload error');
         progressArea.style.display = 'none';
         queueInfo.style.display = 'block';
     }
 });
+
 
 async function pollStatus(taskId) {
     const interval = setInterval(async () => {
         try {
             const response = await fetch(`/api/status/${taskId}`);
             const data = await response.json();
-
 
             const percent = (data.processed / data.total * 100) || 0;
             progressFill.style.width = `${percent}%`;
@@ -134,15 +146,17 @@ async function pollStatus(taskId) {
             if (data.status === 'completed') {
                 clearInterval(interval);
                 progressArea.style.display = 'none';
-                loadResults();
+                // После завершения переключаемся на вкладку Reports и обновляем данные
+                switchTab('reports-tab');
+                loadResults(0, currentFilter);
                 loadStats();
             }
-
         } catch (error) {
             console.error('Status poll error:', error);
         }
     }, 1000);
 }
+
 
 async function loadResults(page = 0, filter = '') {
     try {
@@ -152,8 +166,6 @@ async function loadResults(page = 0, filter = '') {
 
         displayResults(data.results);
         displayPagination(data.total, page, filter);
-        resultsArea.style.display = 'block';
-
     } catch (error) {
         console.error('Load results error:', error);
     }
@@ -161,27 +173,107 @@ async function loadResults(page = 0, filter = '') {
 
 function displayResults(results) {
     if (results.length === 0) {
-        resultsBody.innerHTML = '<tr><td colspan="6" style="text-align: center;">Нет результатов</td></tr>';
+        resultsBody.innerHTML = '<tr><td colspan="7" style="text-align: center;">No results</td></tr>';
         return;
     }
 
-    resultsBody.innerHTML = results.map(r => `
-        <tr>
-            <td>${r.filename}</td>
-            <td>
-                <span class="badge-${r.result === 'OK' ? 'ok' : 'notok'}">
-                    ${r.result === 'OK' ? '✅ OK' : '❌ NOT OK'}
-                </span>
-            </td>
-            <td>${(r.confidence * 100).toFixed(1)}%</td>
-            <td>${r.duration ? formatDuration(r.duration) : '—'}</td>
-            <td>${new Date(r.created_at).toLocaleString()}</td>
-            <td>
-                <button class="btn-icon" onclick="playAudio(${r.id})" title="Прослушать">👂</button>
-                <button class="btn-icon" onclick="downloadAudio(${r.id})" title="Скачать">📥</button>
-            </td>
-        </tr>
-    `).join('');
+    resultsBody.innerHTML = results.map(r => {
+        const goodProb = (1 - r.confidence) * 100;
+        const isUncertain = (goodProb >= 40 && goodProb <= 60);
+        const rowClass = isUncertain ? 'uncertain-row' : '';
+
+        let feedbackHtml = '';
+           if (r.feedback) {
+                feedbackHtml = `
+                    <span class="feedback-status" title="User marked as ${r.feedback}">${r.feedback === 'correct' ? '✅' : '❌'}</span>
+                    <button class="btn-feedback-change" data-id="${r.id}" title="Change feedback">🔄</button>
+                `;
+            } else {
+                feedbackHtml = `
+                    <button class="btn-feedback" data-id="${r.id}" data-feedback="correct" title="Mark as correct">✅</button>
+                    <button class="btn-feedback" data-id="${r.id}" data-feedback="incorrect" title="Mark as incorrect">❌</button>
+                `;
+            }
+
+        return `
+            <tr class="${rowClass}">
+                <td>${r.filename}</td>
+                <td>
+                    <span class="badge-${r.result === 'GOOD' ? 'good' : 'bad'}">
+                        ${r.result}
+                    </span>
+                </td>
+                <td>${goodProb.toFixed(1)}%</td>
+                <td>${r.duration ? formatDuration(r.duration) : '—'}</td>
+                <td>${new Date(r.created_at).toLocaleString()}</td>
+                <td>
+                    <button class="btn-icon" onclick="playAudio(${r.id})" title="Play">▶️</button>
+                    <button class="btn-icon" onclick="downloadAudio(${r.id})" title="Download">⬇️</button>
+                </td>
+                <td class="feedback-cell">${feedbackHtml}</td>
+            </tr>
+        `;
+    }).join('');
+
+    document.querySelectorAll('.btn-feedback').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const recordId = btn.dataset.id;
+            const feedback = btn.dataset.feedback;
+            await saveFeedback(recordId, feedback);
+        });
+    });
+
+    document.querySelectorAll('.btn-feedback-change').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const recordId = btn.dataset.id;
+            if (confirm('Reset feedback?')) {
+                await saveFeedback(recordId, null);
+            }
+        });
+    });
+
+//    document.querySelectorAll('.btn-feedback').forEach(btn => {
+//        btn.addEventListener('click', async (e) => {
+//            e.stopPropagation();
+//            const recordId = btn.dataset.id;
+//            const feedback = btn.dataset.feedback;
+//            try {
+//                const response = await fetch(`/api/feedback/${recordId}`, {
+//                    method: 'POST',
+//                    headers: { 'Content-Type': 'application/json' },
+//                    body: JSON.stringify({ feedback })
+//                });
+//                if (response.ok) {
+//                    // Перезагружаем текущую страницу результатов, чтобы обновить состояние
+//                    loadResults(currentPage, currentFilter);
+//                } else {
+//                    alert('Failed to save feedback');
+//                }
+//            } catch (error) {
+//                console.error('Feedback error:', error);
+//                alert('Error saving feedback');
+//            }
+//        });
+//    });
+}
+async function saveFeedback(recordId, feedback) {
+    try {
+        const response = await fetch(`/api/feedback/${recordId}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ feedback: feedback || '' })
+        });
+        if (response.ok) {
+            loadResults(currentPage, currentFilter);
+        } else {
+            alert('Failed to save feedback');
+        }
+    } catch (error) {
+        console.error('Feedback error:', error);
+        alert('Error saving feedback');
+    }
 }
 
 function formatDuration(seconds) {
@@ -225,12 +317,12 @@ resultFilter.addEventListener('change', (e) => {
     loadResults(0, currentFilter);
 });
 
+
 async function loadStats() {
     try {
         const response = await fetch('/api/stats');
         const stats = await response.json();
 
-        const statsGrid = document.querySelector('.stats-grid');
         statsGrid.innerHTML = `
             <div class="stat-card">
                 <div class="value">${stats.total}</div>
@@ -238,26 +330,26 @@ async function loadStats() {
             </div>
             <div class="stat-card">
                 <div class="value">${stats.ok}</div>
-                <div class="label">✅ OK</div>
+                <div class="label">GOOD</div>
             </div>
             <div class="stat-card">
                 <div class="value">${stats.not_ok}</div>
-                <div class="label">❌ NOT OK</div>
+                <div class="label">BAD</div>
             </div>
             <div class="stat-card">
                 <div class="value">${stats.ok_percentage.toFixed(1)}%</div>
-                <div class="label">OK ratio</div>
+                <div class="label">Good ratio</div>
             </div>
             <div class="stat-card">
-                <div class="value">${stats.avg_processing_time}с</div>
-                <div class="label">Average time</div>
+                <div class="value">${stats.avg_processing_time}s</div>
+                <div class="label">Avg. processing time</div>
             </div>
         `;
-
     } catch (error) {
         console.error('Load stats error:', error);
     }
 }
+
 
 exportCsvBtn.addEventListener('click', async () => {
     window.location.href = '/api/export/csv';
@@ -268,75 +360,19 @@ refreshResultsBtn.addEventListener('click', () => {
     loadStats();
 });
 
-window.playAudio = async (id) => {
-  try {
-    const modal = document.getElementById('audioModal');
-    const player = document.getElementById('inlinePlayer');
-    const closeBtn = document.querySelector('.close');
-
-
-    player.src = `/api/audio/${id}`;
-    player.load();
-
-
-    modal.style.display = 'block';
-
-
-    closeBtn.onclick = function() {
-      modal.style.display = 'none';
-      player.pause();
-      player.src = '';
-    };
-
-
-    window.onclick = function(event) {
-      if (event.target === modal) {
-        modal.style.display = 'none';
-        player.pause();
-        player.src = '';
-      }
-    };
-
-  } catch (error) {
-    console.error('Play error:', error);
-    alert('Couldnt play the file');
-  }
-};
-
-window.downloadAudio = async (id) => {
-      try {
-
-        const a = document.createElement('a');
-        a.href = `/api/audio/${id}/download`;
-        a.download = '';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-    } catch (error) {
-        console.error('Download error:', error);
-        alert('Не удалось скачать файл');
-    }
-};
-
-
-
-const clearAllBtn = document.getElementById('clearAll');
 
 if (clearAllBtn) {
     clearAllBtn.addEventListener('click', async () => {
-       console.log('Clear button clicked');
-    if (!confirm('Are you sure? This will delete all uploaded files and results.')) {
-        return;
-    }
+        console.log('Clear button clicked');
+        if (!confirm('Are you sure? This will delete all uploaded files and results.')) {
+            return;
+        }
 
         try {
             const response = await fetch('/api/clear', { method: 'DELETE' });
             if (response.ok) {
-                // Перезагружаем данные
                 await loadResults(0, currentFilter);
                 await loadStats();
-                // Очищаем область результатов
-                resultsArea.style.display = 'block';
             } else {
                 alert('Failed to clear data');
             }
@@ -348,4 +384,69 @@ if (clearAllBtn) {
 }
 
 
-setInterval(loadStats, 30000);
+dropZone.addEventListener('click', () => fileInput.click());
+dropZone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    dropZone.classList.add('dragover');
+});
+dropZone.addEventListener('dragleave', () => {
+    dropZone.classList.remove('dragover');
+});
+dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    handleFiles(e.dataTransfer.files);
+});
+
+selectFilesBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    fileInput.click();
+});
+
+fileInput.addEventListener('change', (e) => {
+    handleFiles(e.target.files);
+});
+
+
+window.playAudio = async (id) => {
+    try {
+        inlinePlayer.src = `/api/audio/${id}`;
+        inlinePlayer.load();
+        audioModal.style.display = 'block';
+    } catch (error) {
+        console.error('Play error:', error);
+        alert('Could not play the file');
+    }
+};
+
+window.downloadAudio = async (id) => {
+    try {
+        const a = document.createElement('a');
+        a.href = `/api/audio/${id}/download`;
+        a.download = '';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+    } catch (error) {
+        console.error('Download error:', error);
+        alert('Could not download the file');
+    }
+};
+
+if (closeBtn) {
+    closeBtn.addEventListener('click', () => {
+        audioModal.style.display = 'none';
+        inlinePlayer.pause();
+        inlinePlayer.src = '';
+    });
+}
+
+window.addEventListener('click', (event) => {
+    if (event.target === audioModal) {
+        audioModal.style.display = 'none';
+        inlinePlayer.pause();
+        inlinePlayer.src = '';
+    }
+});
+
+loadStats();

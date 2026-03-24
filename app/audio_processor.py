@@ -7,21 +7,23 @@ import shutil
 from pathlib import Path
 from fastapi import UploadFile
 import io
+import time
+from pathlib import Path
+
 
 UPLOAD_DIR = Path("uploads")
 UPLOAD_DIR.mkdir(exist_ok=True)
 
 
 async def save_upload_file(upload_file: UploadFile) -> Path:
-    """Сохраняет загруженный файл и возвращает путь"""
-    # Генерируем уникальное имя, но сохраняем расширение
+
     original_ext = Path(upload_file.filename).suffix
     file_path = UPLOAD_DIR / f"{uuid.uuid4()}{original_ext}"
 
-    # ВАЖНО: читаем файл синхронно, пока он открыт
-    content = await upload_file.read()  # читаем все содержимое
 
-    # Сохраняем синхронно
+    content = await upload_file.read()
+
+
     with open(file_path, "wb") as buffer:
         buffer.write(content)
 
@@ -30,22 +32,22 @@ async def save_upload_file(upload_file: UploadFile) -> Path:
 
 
 def convert_to_wav(input_path: Path, target_sr: int = 16000) -> Path:
-    """Конвертирует аудио в WAV 16kHz моно через ffmpeg"""
+
     output_path = input_path.with_suffix(".wav")
 
     try:
-        # Проверяем, существует ли файл
+
         if not input_path.exists():
             print(f"❌ Файл не найден: {input_path}")
             return input_path
 
-        # Проверяем размер файла
+
         file_size = input_path.stat().st_size
         if file_size == 0:
             print(f"❌ Файл пустой: {input_path}")
             return input_path
 
-        # Конвертируем через ffmpeg
+
         cmd = [
             'ffmpeg', '-i', str(input_path),
             '-ar', str(target_sr),
@@ -62,7 +64,7 @@ def convert_to_wav(input_path: Path, target_sr: int = 16000) -> Path:
             print(f"❌ FFmpeg error: {result.stderr}")
             return input_path
 
-        # Проверяем, создался ли выходной файл
+
         if not output_path.exists() or output_path.stat().st_size == 0:
             print(f"❌ Выходной файл пустой или не создан")
             return input_path
@@ -79,7 +81,7 @@ def convert_to_wav(input_path: Path, target_sr: int = 16000) -> Path:
 
 
 def get_audio_duration(file_path: Path) -> float:
-    """Получает длительность аудио через ffprobe"""
+
     try:
         if not file_path.exists():
             return 0.0
@@ -106,16 +108,13 @@ def get_audio_duration(file_path: Path) -> float:
 
 # ЗАГЛУШКА МОДЕЛИ
 def predict_with_model(file_path: Path) -> tuple[str, float]:
-    """
-    Анализирует аудио и возвращает (результат, confidence)
-    """
+
     if not file_path.exists():
         return "ERROR", 0.0
 
-    # Имитация обработки
+
     time.sleep(random.uniform(0.3, 1.0))
 
-    # Рандомный результат с привязкой к имени файла (для воспроизводимости)
     seed = hash(str(file_path)) % 100
     if seed < 70:  # 70% OK
         return "OK", random.uniform(0.85, 0.99)
@@ -123,36 +122,51 @@ def predict_with_model(file_path: Path) -> tuple[str, float]:
         return "NOT OK", random.uniform(0.75, 0.95)
 
 
-async def process_audio_file(file, saved_path: Path) -> dict:
-    """Полный пайплайн обработки одного файла (принимает объект файла и путь)"""
+async def process_audio_file(file, saved_path: Path, analyzer, cfg):
     start_time = time.time()
-
-    print(f"\n📂 Начало обработки файла: {file.filename}")
+    print(f"\n📂 Processing file: {file.filename}")
 
     try:
-        # Файл уже сохранен по пути saved_path
-        # 1. Получаем длительность
-        duration = get_audio_duration(saved_path)
 
-        # 2. Конвертируем в формат для модели
-        wav_path = convert_to_wav(saved_path)
+        wav_path = convert_to_wav(saved_path, target_sr=cfg.SR)
 
-        # 3. Запускаем модель
-        result, confidence = predict_with_model(wav_path)
+
+        if analyzer is None:
+            result = "GOOD" if random.random() < 0.7 else "BAD"
+            confidence = random.uniform(0.75, 0.99)
+            duration = get_audio_duration(wav_path)
+            rule = "dummy"
+            segments = []
+            max_prob = confidence
+            quality_score = 1 - confidence
+        else:
+            analysis = analyzer.analyze_file(str(wav_path))
+            result = analysis["result"]
+            confidence = analysis["confidence"]
+            duration = analysis["duration"]
+            rule = analysis["rule"]
+            segments = analysis["segments"]
+            max_prob = analysis.get("max_prob", confidence)
+            quality_score = analysis.get("quality_score", 1 - confidence)
 
         processing_time = time.time() - start_time
-        print(f"✅ Файл обработан: {file.filename} -> {result} ({processing_time:.2f}с)")
+        print(f"✅ File processed: {file.filename} -> {result} ({processing_time:.2f}s)")
+
 
         return {
             "filename": file.filename,
             "result": result,
             "confidence": confidence,
             "duration": duration,
-            "processing_time": processing_time
+            "processing_time": processing_time,
+            "rule": rule,
+            "segments": segments,
+            "audio_id": saved_path.stem,
+            "max_prob": max_prob,
+            "quality_score": quality_score
         }
-
     except Exception as e:
-        print(f"❌ Критическая ошибка обработки {file.filename}: {e}")
+        print(f"❌ Critical error processing {file.filename}: {e}")
         processing_time = time.time() - start_time
         return {
             "filename": file.filename,
@@ -160,5 +174,7 @@ async def process_audio_file(file, saved_path: Path) -> dict:
             "confidence": 0.0,
             "duration": 0.0,
             "processing_time": processing_time,
-            "error": str(e)
+            "rule": "error",
+            "segments": [],
+            "audio_id": saved_path.stem if saved_path else ""
         }

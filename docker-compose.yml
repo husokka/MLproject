@@ -1,13 +1,29 @@
 version: '3.8'
 
 services:
-  app:
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: classifier
+      POSTGRES_PASSWORD: classifier_password
+      POSTGRES_DB: classifier
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  web:
     build: .
     ports:
       - "8000:8000"
+    depends_on:
+      - db
+    environment:
+      DATABASE_URL: postgresql://classifier:classifier_password@db:5432/classifier
     volumes:
       - ./uploads:/app/uploads
-      - ./data:/app/data
-    environment:
-      - MODEL_PATH=/app/model.pt
     restart: unless-stopped
+
+volumes:
+  postgres_data:
