@@ -16,18 +16,24 @@ from datetime import datetime, timedelta
 from pathlib import Path
 import shutil
 import codecs
+import time
+import random
+
 import tensorflow as tf
 import tensorflow_hub as hub
 import xgboost as xgb
 import librosa
 import numpy as np
 
+from .database import SessionLocal, AudioRecord, BatchTask, get_db
+from . import models, audio_processor, database
+from .analyzer import CallAnalyzer
+from .audio_processor import process_audio_file
+
 
 UPLOAD_DIR = Path("uploads")
 UPLOAD_DIR.mkdir(exist_ok=True)
 
-from . import models, audio_processor, database
-from .database import AudioRecord, BatchTask, get_db
 
 app = FastAPI(title="Audio Classifier", description="Классификация звонков на OK/NOT OK")
 
@@ -91,27 +97,23 @@ async def upload_files(
     rejected_files = []
 
     for file in files:
-
         ext = Path(file.filename).suffix.lower()
         if ext not in ALLOWED_EXTENSIONS:
             rejected_files.append(file.filename)
             continue
-
         try:
             content = await file.read()
             file_path = UPLOAD_DIR / f"{uuid.uuid4()}{ext}"
             with open(file_path, "wb") as buffer:
                 buffer.write(content)
-
             saved_files.append({
                 "original_filename": file.filename,
                 "saved_path": file_path,
                 "content_type": file.content_type
             })
-            print(f"The file is saved: {file.filename} -> {file_path}")
-
+            print(f"💾 The file is saved: {file.filename} -> {file_path}")
         except Exception as e:
-            print(f"❌Saving error {file.filename}: {e}")
+            print(f"❌ Saving error {file.filename}: {e}")
             rejected_files.append(file.filename)
 
 
@@ -138,8 +140,7 @@ async def upload_files(
     background_tasks.add_task(
         process_files_background,
         task_id,
-        saved_files,
-        db
+        saved_files
     )
 
     return {
@@ -150,68 +151,74 @@ async def upload_files(
     }
 
 
-async def process_files_background(task_id: str, saved_files: list, db: Session):
-    results = []
+async def process_files_background(task_id: str, saved_files: list):
+    db = SessionLocal()
+    try:
+        print(f"🔥 Background task STARTED for {task_id}")
+        results = []
+        for i, file_info in enumerate(saved_files):
+            try:
 
-    for i, file_info in enumerate(saved_files):
-        try:
-            class DummyFile:
-                def __init__(self, filename, path):
-                    self.filename = filename
-                    self.path = path
+                class DummyFile:
+                    def __init__(self, filename, path):
+                        self.filename = filename
+                        self.path = path
 
-            dummy_file = DummyFile(file_info["original_filename"], file_info["saved_path"])
+                dummy_file = DummyFile(file_info["original_filename"], file_info["saved_path"])
 
-            result = await process_audio_file(dummy_file, file_info["saved_path"], analyzer, cfg)
+                result = await process_audio_file(dummy_file, file_info["saved_path"], analyzer, cfg)
 
-            good_prob = 1 - result["confidence"]
-            is_uncertain = 0.4 <= good_prob <= 0.6
+                good_prob = 1 - result["confidence"]
+                is_uncertain = 0.4 <= good_prob <= 0.6
 
-            db_record = AudioRecord(
-                filename=file_info["original_filename"],
-                file_path=str(file_info["saved_path"]),
-                audio_id=result["audio_id"],
-                result=result["result"],  # может быть GOOD/BAD/DIAL_TONE
-                confidence=result["confidence"],
-                model_version="v1.1",
-                rule_triggered=result.get("rule", "ai"),
-                is_uncertain=is_uncertain,
-                duration=result.get("duration", 0),
-                processing_time=result["processing_time"],
-                task_id=task_id,
-                created_at=datetime.utcnow(),
-                segments_probs=result.get("segments"),
-                max_bad_prob=result.get("max_prob"),
-                quality_score=result.get("quality_score")
-            )
-            db.add(db_record)
-            db.commit()
+                db_record = AudioRecord(
+                    filename=file_info["original_filename"],
+                    file_path=str(file_info["saved_path"]),
+                    audio_id=result["audio_id"],
+                    result=result["result"],
+                    confidence=result["confidence"],
+                    model_version="v1.1",
+                    rule_triggered=result.get("rule", "ai"),
+                    is_uncertain=is_uncertain,
+                    duration=result.get("duration", 0),
+                    processing_time=result["processing_time"],
+                    task_id=task_id,
+                    created_at=datetime.utcnow(),
+                    segments_probs=result.get("segments"),
+                    max_bad_prob=result.get("max_prob"),
+                    quality_score=result.get("quality_score")
+                )
+                db.add(db_record)
+                db.commit()
 
-            results.append(result)
+                results.append(result)
+                tasks_status[task_id]["processed"] = i + 1
+                tasks_status[task_id]["results"] = results
 
-            tasks_status[task_id]["processed"] = i + 1
-            tasks_status[task_id]["results"] = results
+            except Exception as e:
+                print(f"❌ Processing error {file_info['original_filename']}: {e}")
+                results.append({
+                    "filename": file_info['original_filename'],
+                    "result": "ERROR",
+                    "confidence": 0.0,
+                    "duration": 0,
+                    "processing_time": 0,
+                    "error": str(e)
+                })
 
-        except Exception as e:
-            print(f"❌ Processing error {file_info['original_filename']}: {e}")
-            results.append({
-                "filename": file_info['original_filename'],
-                "result": "ERROR",
-                "confidence": 0.0,
-                "duration": 0,
-                "processing_time": 0,
-                "error": str(e)
-            })
+        # Обновляем статус задачи в БД
+        db.query(BatchTask).filter(BatchTask.id == task_id).update({
+            "status": "completed",
+            "completed_at": datetime.utcnow()
+        })
+        db.commit()
+        tasks_status[task_id]["status"] = "completed"
+        print(f"✅ Background task COMPLETED for {task_id}")
 
-
-    tasks_status[task_id]["status"] = "completed"
-
-
-    db.query(BatchTask).filter(BatchTask.id == task_id).update({
-        "status": "completed",
-        "completed_at": datetime.utcnow()
-    })
-    db.commit()
+    except Exception as e:
+        print(f"❌ Fatal error in background task {task_id}: {e}")
+    finally:
+        db.close()
 
 
 @app.get("/api/status/{task_id}")

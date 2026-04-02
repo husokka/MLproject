@@ -9,6 +9,7 @@ from fastapi import UploadFile
 import io
 import time
 from pathlib import Path
+from .analyzer import CallAnalyzer
 
 
 UPLOAD_DIR = Path("uploads")
@@ -106,7 +107,7 @@ def get_audio_duration(file_path: Path) -> float:
         return 0.0
 
 
-# ЗАГЛУШКА МОДЕЛИ
+
 def predict_with_model(file_path: Path) -> tuple[str, float]:
 
     if not file_path.exists():
@@ -116,25 +117,25 @@ def predict_with_model(file_path: Path) -> tuple[str, float]:
     time.sleep(random.uniform(0.3, 1.0))
 
     seed = hash(str(file_path)) % 100
-    if seed < 70:  # 70% OK
+    if seed < 70:
         return "OK", random.uniform(0.85, 0.99)
     else:
         return "NOT OK", random.uniform(0.75, 0.95)
 
 
-async def process_audio_file(file, saved_path: Path, analyzer, cfg):
+async def process_audio_file(file, saved_path: Path, analyzer, cfg) -> dict:
     start_time = time.time()
     print(f"\n📂 Processing file: {file.filename}")
 
     try:
 
-        wav_path = convert_to_wav(saved_path, target_sr=cfg.SR)
-
+        wav_path = saved_path
 
         if analyzer is None:
+            # заглушка
             result = "GOOD" if random.random() < 0.7 else "BAD"
             confidence = random.uniform(0.75, 0.99)
-            duration = get_audio_duration(wav_path)
+            duration = 10.0
             rule = "dummy"
             segments = []
             max_prob = confidence
@@ -151,7 +152,6 @@ async def process_audio_file(file, saved_path: Path, analyzer, cfg):
 
         processing_time = time.time() - start_time
         print(f"✅ File processed: {file.filename} -> {result} ({processing_time:.2f}s)")
-
 
         return {
             "filename": file.filename,
@@ -176,5 +176,7 @@ async def process_audio_file(file, saved_path: Path, analyzer, cfg):
             "processing_time": processing_time,
             "rule": "error",
             "segments": [],
-            "audio_id": saved_path.stem if saved_path else ""
+            "audio_id": saved_path.stem if saved_path else "",
+            "max_prob": 0.0,
+            "quality_score": 0.0
         }
